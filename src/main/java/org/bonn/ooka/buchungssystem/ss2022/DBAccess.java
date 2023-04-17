@@ -1,106 +1,192 @@
 package org.bonn.ooka.buchungssystem.ss2022;
 
-
-import java.sql.*;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
 
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.sql.ResultSetMetaData;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+
+import org.bonn.ooka.buchungssystem.ss2022.entities.Hotel;
+
 public class DBAccess {
-	
-	public final static int HOTEL = 0;
-	
-	public final static int AUTO = 1;
+	// db access credentials shouldn't be part of the actual source code
+	// rather a config file, environment variables or dependency injection should be used
+	private final String url = "jdbc:postgresql://dumbo.inf.h-brs.de/demouser";
 
-	private String url = "jdbc:postgresql://dumbo.inf.h-brs.de/demouser";
-	
 	private Connection conn;
-	
-	public DBAccess() {   
-		
-	} 
 
-	public static void main(String[] args) {
-		DBAccess acc = new DBAccess();
-		System.out.println("Mini-Tutorial der Klasse DBAccess" );
-		System.out.println("c/o Sascha Alda, 2019 - 2023" );
-		System.out.println("---------------------------------" );
-		System.out.println("Zunächst MUSS ein externer Client (außerhalb der Komponente!) mit der Methode openConnection() die Session explizit öffnen!" );
-		acc.openConnection();
-		
-		System.out.println("\nSuche nach allen Hotels:" );
-		System.out.println("Methodenaufruf: getObjects( DBAccess.HOTEL, \"*\")"   );
-		List<String> result = acc.getObjects(DBAccess.HOTEL, "*");
-		for ( String str : result ){
-			System.out.println( "String: " + str ); 
-		}
-		
-		System.out.println("\nSuche nach Hotels mit dem TeilString \'Jahres\':" );
-		System.out.println("Methodenaufruf: getObjects( DBAccess.HOTEL, \"Jahres\")"   );
-		result = acc.getObjects(DBAccess.HOTEL, "Jahres");
-		for ( String str : result ){
-			System.out.println( "String: " + str ); 
-		}
-		
-		System.out.println("\nDann MUSS ein externer Client mit der Methode closeConnection() die Session explizit schließen!" );
-		acc.closeConnection();
-		// TODO Auto-generated method stub
+	public DBAccess() {
 
 	}
-	
-	public void openConnection(){
-		  try {
-			DriverManager.registerDriver( new org.postgresql.Driver() ); 
-		} catch (SQLException e) {
-			// TODO Auto-generated catch block
-			e.printStackTrace();
-		}
-
-		  Properties props = new Properties();
-		  props.setProperty("user","demouser");
-		  props.setProperty("password","demouser");
-
-		  try {
-			 this.conn = DriverManager.getConnection(url, props);
-		} catch (SQLException e) {
-			// TODO Auto-generated catch block
-			e.printStackTrace();
-		}
-	}
-	
-	
-	public List<String> getObjects( int type, String value  ){
-		Statement st;
-		ResultSet rs;
-		List<String> result = new ArrayList();
-		if (value.equals("*") ) {
-			value = "";
-		}
+	public void openConnection() {
 		try {
-			st = conn.createStatement();
-			rs = st.executeQuery("SELECT * FROM buchungsystem.hotel WHERE buchungsystem.hotel.name ilike " + "\'%" + value +  "%\'" );
-			while (rs.next() ){
-				    // System.out.println( "Hotel: " + rs.getString( "name" ) ); 
-				    result.add( rs.getString( 1 ) );
-				    result.add( rs.getString( 2 ) );
-				    result.add( rs.getString( 3 ) );
-			} 
+			DriverManager.registerDriver(new org.postgresql.Driver());
 		} catch (SQLException e) {
 			// TODO Auto-generated catch block
 			e.printStackTrace();
 		}
-		return result;
+
+		Properties props = new Properties();
+		// unsecure way of utilizing credentials
+		props.setProperty("user", "demouser");
+		props.setProperty("password", "demouser");
+
+		try {
+			this.conn = DriverManager.getConnection(url, props);
+		} catch (SQLException e) {
+			// TODO Auto-generated catch block
+			e.printStackTrace();
+		}
 	}
-	
-	public void closeConnection(){
-		   try {
+
+	private String createQueryString(int type) {
+		String query = "SELECT * FROM buchungsystem.hotel ";
+
+		switch (type) {
+			case 1:
+				query += "WHERE buchungsystem.hotel.name ilike ?";
+				break;
+			case 2:
+				query += "WHERE buchungsystem.hotel.ort ilike ?";
+				break;
+			case 3:
+				query += "WHERE buchungsystem.hotel.sterne = ?";
+				break;
+			case 4:
+				query += "WHERE buchungsystem.hotel.kontact ilike ?";
+				break;
+			case 5:
+				query += "WHERE buchungsystem.hotel.name ilike ?" +
+						" OR buchungsystem.hotel.ort ilike ?";
+				break;
+			case 6:
+				query += "WHERE buchungsystem.hotel.name ilike ? " +
+						"OR buchungsystem.hotel.ort ilike ? " +
+						"OR buchungsystem.hotel.sterne = ?";
+				break;
+			case 7:
+				query += "WHERE buchungsystem.hotel.name ilike ? " +
+						"OR buchungsystem.hotel.ort ilike ? " +
+						"OR buchungsystem.hotel.sterne = ? " +
+						"OR buchungsystem.hotel.kontact ilike ?";
+				break;
+			case 8:
+				query += "WHERE buchungsystem.hotel.name ilike ?" +
+						" AND buchungsystem.hotel.ort ilike ?";
+				break;
+			case 9:
+				query += "WHERE buchungsystem.hotel.name ilike ? " +
+						"AND buchungsystem.hotel.ort ilike ? " +
+						"AND buchungsystem.hotel.sterne = ?";
+				break;
+			case 10:
+				query += "WHERE buchungsystem.hotel.name ilike ? " +
+						"AND buchungsystem.hotel.ort ilike ? " +
+						"AND buchungsystem.hotel.sterne = ? " +
+						"AND buchungsystem.hotel.kontact ilike ?";
+				break;
+			default:
+				query += "";
+		}
+		return query;
+	}
+	private PreparedStatement prepareQueryStatement(Connection conn, int type, String query, String[] values){
+		PreparedStatement preparedStatement = null;
+		try{
+			preparedStatement = conn.prepareStatement(query);
+			switch (type) {
+				case 1:
+				case 2:
+				case 4:
+					preparedStatement.setString(1, '%' + values[0] + '%');
+					break;
+				case 3:
+					preparedStatement.setInt(1, Integer.parseInt(values[0]));
+					break;
+				case 5:
+				case 8:
+					preparedStatement.setString(1, '%' + values[0] + '%');
+					preparedStatement.setString(2, '%' + values[1] + '%');
+					break;
+				case 6:
+				case 9:
+					preparedStatement.setString(1, '%' + values[0] + '%');
+					preparedStatement.setString(2, '%' + values[1] + '%');
+					preparedStatement.setInt(3, Integer.parseInt(values[2]));
+					break;
+				case 7:
+				case 10:
+					preparedStatement.setString(1, '%' + values[0] + '%');
+					preparedStatement.setString(2, '%' + values[1] + '%');
+					preparedStatement.setInt(3, Integer.parseInt(values[2]));
+					preparedStatement.setString(4, '%' + values[3] + '%');
+					break;
+				default:
+					break;
+			}
+		}
+		catch (Exception ex){
+			ex.printStackTrace();
+		}
+		return preparedStatement;
+	}
+
+	public Hotel[] getObjects(int type, String value) {
+		PreparedStatement stmt;
+		ResultSet rs;
+		List<Hotel> result = new ArrayList<>();
+		String query = createQueryString(type);
+		try {
+			String[] values = value.contains(",") ? value.split(","): new String[]{value};
+			stmt = this.prepareQueryStatement(conn, type, query, values);
+			rs = stmt.executeQuery();
+			// discoverTableData(rs.getMetaData());
+			while (rs.next()) {
+				// map the first three column values of a row of the result set
+				// to a new Instance of the Hotel entity
+				result.add(new Hotel(rs.getInt(1), rs.getString(2),
+						rs.getString(3),rs.getInt(4),rs.getString(5)));
+			}
+		} catch (SQLException e) {
+			// TODO Auto-generated catch block
+			e.printStackTrace();
+		}
+		return result.toArray(new Hotel[0]);
+	}
+	//    public Hotel[] getObjectsAdvanced(int type, String value) {
+//        PreparedStatement stmt;
+//        ResultSet rs;
+//        List<Hotel> result = new ArrayList<>();
+//        String query = createQueryString(type);
+//        try {
+//            String[] values = value.contains(",") ? value.split(","): new String[]{value};
+//            stmt = this.prepareQueryStatement(conn, type, query, values);
+//            rs = stmt.executeQuery();
+//            // discoverTableData(rs.getMetaData());
+//            while (rs.next()) {
+//                // map the first three column values of a row of the result set
+//                // to a new Instance of the Hotel entity
+//                result.add(new Hotel(rs.getInt(1), rs.getString(2),
+//                        rs.getString(3),rs.getInt(4),rs.getString(5)));
+//            }
+//        } catch (SQLException e) {
+//            // TODO Auto-generated catch block
+//            e.printStackTrace();
+//        }
+//        return result.toArray(new Hotel[0]);
+//    }
+	public void closeConnection() {
+		try {
 			conn.close();
 		} catch (SQLException e) {
 			// TODO Auto-generated catch block
 			e.printStackTrace();
-		} 
+		}
 
 	}
-
-
 }
